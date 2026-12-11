@@ -1,0 +1,917 @@
+openapi: 3.1.0
+info:
+  title: PiSpace API
+  version: 1.0.0
+  description: Spatial Scene Management and Camera Tracking API
+  contact:
+    name: Pi Ecosystem
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:3203
+    description: Default local server
+  - url: http://{host}:3203
+    variables:
+      host:
+        default: localhost
+        description: PiSpace service hostname
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: getHealthCheck
+      tags:
+        - System
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  service:
+                    type: string
+                    example: pispace
+                  version:
+                    type: string
+                    example: 0.1.0
+
+  /live:
+    get:
+      summary: Get live 3D view HTML page
+      operationId: getLiveViewPage
+      tags:
+        - Web
+      responses:
+        '200':
+          description: HTML page for 3D live view
+          content:
+            text/html: {}
+
+  /web/{file}:
+    get:
+      summary: Get web assets (JavaScript modules)
+      operationId: getWebAsset
+      tags:
+        - Web
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            example: live-view.js
+      responses:
+        '200':
+          description: Asset file
+          content:
+            text/javascript: {}
+        '404':
+          description: Asset not found
+
+  /vendor/three/{file}:
+    get:
+      summary: Get Three.js library files
+      operationId: getThreeJsFile
+      tags:
+        - Web
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [three.module.js, three.core.js]
+      responses:
+        '200':
+          description: Three.js library file
+          content:
+            text/javascript: {}
+        '404':
+          description: File not found
+
+  /models/{filename}:
+    get:
+      summary: Get 3D model asset
+      operationId: getModelAsset
+      tags:
+        - Assets
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+            example: camera-rig.glb
+      responses:
+        '200':
+          description: 3D model file
+          content:
+            model/gltf-binary:
+              schema:
+                type: string
+                format: binary
+            model/gltf+json:
+              schema:
+                type: object
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Model not found
+
+  /api/v1/venue:
+    get:
+      summary: Get current venue model
+      operationId: getVenue
+      tags:
+        - Venue
+      description: Returns complete venue geometry, cameras, zones, and layouts
+      responses:
+        '200':
+          description: Venue model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Venue'
+
+    put:
+      summary: Replace venue model
+      operationId: updateVenue
+      tags:
+        - Venue
+      description: Update venue with new geometry and configuration. Requires PISPACE_EDIT_KEY.
+      parameters:
+        - name: Authorization
+          in: header
+          schema:
+            type: string
+            example: Bearer {edit_key}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Venue'
+      responses:
+        '200':
+          description: Venue updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  name:
+                    type: string
+                  zones:
+                    type: integer
+                  persisted:
+                    type: boolean
+        '400':
+          description: Invalid venue model
+        '401':
+          description: Invalid edit key
+        '403':
+          description: Venue editing disabled
+
+  /api/v1/venue/layouts:
+    get:
+      summary: Get venue layouts
+      operationId: getVenueLayouts
+      tags:
+        - Venue
+      description: Returns available layouts (normal, Christmas, concert) and active layout
+      responses:
+        '200':
+          description: Layouts information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active:
+                    type: string
+                    nullable: true
+                  objectTypes:
+                    type: array
+                    items:
+                      type: object
+                  layouts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        placements:
+                          type: integer
+
+  /api/v1/venue/furniture:
+    get:
+      summary: Get venue furniture and objects
+      operationId: getVenueFurniture
+      tags:
+        - Venue
+      parameters:
+        - name: layout
+          in: query
+          schema:
+            type: string
+            description: Layout ID (uses active if not specified)
+      responses:
+        '200':
+          description: Fixed and movable furniture
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fixed:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Furniture'
+                  objects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Placement'
+        '404':
+          description: Unknown layout
+
+  /api/v1/venue/layout:
+    post:
+      summary: Set active layout
+      operationId: setActiveLayout
+      tags:
+        - Venue
+      parameters:
+        - name: Authorization
+          in: header
+          schema:
+            type: string
+            example: Bearer {edit_key}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                layoutId:
+                  type: string
+      responses:
+        '200':
+          description: Layout activated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  active:
+                    type: string
+        '401':
+          description: Invalid edit key
+        '404':
+          description: Unknown layout
+
+  /api/v1/venue/placements/{id}:
+    patch:
+      summary: Move a placement (object)
+      operationId: movePlacement
+      tags:
+        - Venue
+      description: Update position of movable object in active layout. Requires edit key.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Authorization
+          in: header
+          schema:
+            type: string
+            example: Bearer {edit_key}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                center:
+                  type: object
+                  properties:
+                    x:
+                      type: number
+                    y:
+                      type: number
+                    z:
+                      type: number
+                rotationDeg:
+                  type: number
+      responses:
+        '200':
+          description: Placement updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  placement:
+                    $ref: '#/components/schemas/Placement'
+        '401':
+          description: Invalid edit key
+        '404':
+          description: Placement not found in active layout
+
+  /api/v1/venue/map.svg:
+    get:
+      summary: Get venue top-down SVG map
+      operationId: getVenueMap
+      tags:
+        - Venue
+      parameters:
+        - name: level
+          in: query
+          schema:
+            type: string
+            description: Level ID
+        - name: layout
+          in: query
+          schema:
+            type: string
+            description: Layout ID
+        - name: scale
+          in: query
+          schema:
+            type: integer
+            minimum: 2
+            maximum: 200
+            description: Pixels per meter
+        - name: zones
+          in: query
+          schema:
+            type: string
+            enum: ['0', '1']
+            description: Show zones overlay (0=no, 1=yes)
+      responses:
+        '200':
+          description: SVG map
+          content:
+            image/svg+xml: {}
+        '400':
+          description: Invalid parameters
+
+  /api/v1/scene:
+    get:
+      summary: Get current live scene
+      operationId: getScene
+      tags:
+        - Scene
+      description: Returns current camera positions, subjects, and tracked objects
+      responses:
+        '200':
+          description: Current scene snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scene'
+
+  /api/v1/zones:
+    get:
+      summary: List spatial zones
+      operationId: listZones
+      tags:
+        - Zones
+      responses:
+        '200':
+          description: List of zones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Zone'
+
+  /api/v1/zones/{zoneId}:
+    get:
+      summary: Get specific zone
+      operationId: getZone
+      tags:
+        - Zones
+      parameters:
+        - name: zoneId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Zone information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '404':
+          description: Zone not found
+
+  /api/v1/occluders:
+    get:
+      summary: Get 3D occluders list
+      operationId: listOccluders
+      tags:
+        - AR
+      description: 3D objects for broadcast AR keymasking
+      responses:
+        '200':
+          description: List of occluders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Occluder'
+
+  /api/v1/occluders/{id}:
+    get:
+      summary: Get specific occluder
+      operationId: getOccluder
+      tags:
+        - AR
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Occluder information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Occluder'
+        '404':
+          description: Occluder not found
+
+  /api/v1/freed:
+    post:
+      summary: Push FreeD telemetry
+      operationId: pushFreedTelemetry
+      tags:
+        - Telemetry
+      description: Directly inject FreeD camera data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                camId:
+                  type: integer
+                pan:
+                  type: number
+                  format: double
+                tilt:
+                  type: number
+                  format: double
+                roll:
+                  type: number
+                  format: double
+                zoom:
+                  type: number
+                  format: double
+                focus:
+                  type: number
+                  format: double
+                  nullable: true
+              required: [camId, pan, tilt, zoom]
+      responses:
+        '200':
+          description: Telemetry received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+
+  /api/v1/perception:
+    post:
+      summary: Push perception detections
+      operationId: pushPerceptionDetections
+      tags:
+        - Perception
+      description: Inject 2D perception detection results
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraId:
+                  type: string
+                objects:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      trackId:
+                        type: integer
+                      bbox:
+                        $ref: '#/components/schemas/BoundingBox2D'
+                      label:
+                        type: string
+                        nullable: true
+                      confidence:
+                        type: number
+                        nullable: true
+              required: [cameraId, objects]
+      responses:
+        '200':
+          description: Detections processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  count:
+                    type: integer
+                  subjects:
+                    type: array
+
+  /api/v1/project:
+    post:
+      summary: Project 2D bbox to 3D world coordinates
+      operationId: projectBbox
+      tags:
+        - Projection
+      description: Convert 2D bounding box to 3D world position on stage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraId:
+                  type: string
+                bbox:
+                  $ref: '#/components/schemas/BoundingBox2D'
+                stageHeightMeters:
+                  type: number
+                  default: 0.4
+      responses:
+        '200':
+          description: Projected coordinates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  standingPosition:
+                    $ref: '#/components/schemas/Point3D'
+                  zone:
+                    type: object
+                    nullable: true
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+        '404':
+          description: Camera not found
+        '422':
+          description: Ray does not intersect plane
+
+  /api/v1/solve-ptz:
+    post:
+      summary: Solve PTZ for target
+      operationId: solvePtz
+      tags:
+        - Projection
+      description: Calculate required pan, tilt, zoom to frame a target
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cameraId:
+                  type: string
+                target:
+                  oneOf:
+                    - type: object
+                      properties:
+                        zoneId:
+                          type: string
+                    - type: object
+                      properties:
+                        x:
+                          type: number
+                        y:
+                          type: number
+                        z:
+                          type: number
+                shotType:
+                  type: string
+                  enum: [close, medium, wide]
+                  default: medium
+      responses:
+        '200':
+          description: PTZ solution
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  panDeg:
+                    type: number
+                  tiltDeg:
+                    type: number
+                  zoomFactor:
+                    type: number
+        '404':
+          description: Camera or zone not found
+
+  /api/v1/triangulate:
+    post:
+      summary: Triangulate point from two cameras
+      operationId: triangulateCameras
+      tags:
+        - Projection
+      description: Intersect rays from two cameras to solve 3D position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cam1:
+                  $ref: '#/components/schemas/CameraRay'
+                cam2:
+                  $ref: '#/components/schemas/CameraRay'
+      responses:
+        '200':
+          description: Triangulation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  point:
+                    $ref: '#/components/schemas/Point3D'
+                  errorMeters:
+                    type: number
+                  isBehindCamera:
+                    type: boolean
+        '404':
+          description: Camera not found
+        '422':
+          description: Rays are parallel or do not converge
+
+  /api/v1/events:
+    get:
+      summary: Server-Sent Events stream for scene updates
+      operationId: getEventsStream
+      tags:
+        - Events
+      description: Real-time updates for scene changes, zone entries/exits, and venue updates
+      responses:
+        '200':
+          description: Event stream established
+          content:
+            text/event-stream:
+              schema:
+                type: object
+
+components:
+  schemas:
+    Point3D:
+      type: object
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+
+    BoundingBox2D:
+      type: object
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        width:
+          type: number
+        height:
+          type: number
+
+    Venue:
+      type: object
+      properties:
+        name:
+          type: string
+        dimensions:
+          type: object
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+            z:
+              type: number
+        cameras:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CameraDefinition'
+        zones:
+          type: array
+          items:
+            $ref: '#/components/schemas/Zone'
+        levels:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+        layouts:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              placements:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Placement'
+        objectTypes:
+          type: array
+          items:
+            type: object
+
+    CameraDefinition:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        mount:
+          type: object
+          properties:
+            position:
+              $ref: '#/components/schemas/Point3D'
+            eulerDeg:
+              type: array
+              items:
+                type: number
+              minItems: 3
+              maxItems: 3
+        lens:
+          type: object
+          properties:
+            focalLengthMm:
+              type: number
+
+    Zone:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        polygon:
+          type: array
+          items:
+            type: object
+            properties:
+              x:
+                type: number
+              y:
+                type: number
+        targetPoint:
+          $ref: '#/components/schemas/Point3D'
+
+    Furniture:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        center:
+          $ref: '#/components/schemas/Point3D'
+        dimensions:
+          type: object
+
+    Placement:
+      type: object
+      properties:
+        id:
+          type: string
+        objectType:
+          type: string
+        center:
+          $ref: '#/components/schemas/Point3D'
+        rotationDeg:
+          type: number
+
+    Occluder:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        modelFile:
+          type: string
+
+    Scene:
+      type: object
+      properties:
+        cameras:
+          type: object
+          additionalProperties:
+            type: object
+        subjects:
+          type: array
+          items:
+            type: object
+        timestamp:
+          type: string
+          format: date-time
+
+    CameraRay:
+      type: object
+      properties:
+        cameraId:
+          type: string
+        pan:
+          type: number
+        panDeg:
+          type: number
+        tilt:
+          type: number
+        tiltDeg:
+          type: number
+        zoom:
+          type: number
+        u:
+          type: number
+        v:
+          type: number
+
+tags:
+  - name: System
+    description: System health and status
+  - name: Web
+    description: Web assets and HTML pages
+  - name: Assets
+    description: 3D model assets
+  - name: Venue
+    description: Venue geometry and configuration
+  - name: Scene
+    description: Live scene state
+  - name: Zones
+    description: Spatial zone management
+  - name: AR
+    description: Augmented reality assets
+  - name: Telemetry
+    description: Camera telemetry data
+  - name: Perception
+    description: AI perception detection data
+  - name: Projection
+    description: 3D geometry solving and projection
+  - name: Events
+    description: Real-time event streaming
