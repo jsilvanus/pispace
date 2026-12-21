@@ -1,5 +1,6 @@
-import type { Point2D, VenueModel } from '../types.js';
+import type { DetectionArea, Point2D, SpatialScene, VenueModel } from '../types.js';
 import { resolveFurniture } from './layouts.js';
+import { cameraPlanView, viewCone } from './topdown.js';
 
 export interface SvgMapOptions {
   /** Level id (from venue.levels) to draw; everything else is faded. Default: all. */
@@ -10,12 +11,21 @@ export interface SvgMapOptions {
   layout?: string | undefined;
   /** Draw zones as coloured outlines. Default true. */
   zones?: boolean | undefined;
+  /** Live scene: camera view cones (from the optical axis) and tracked people as dots. */
+  scene?: SpatialScene | undefined;
+  /** Detection areas to draw on top of the plan. */
+  areas?: DetectionArea[] | undefined;
 }
 
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
+
+function centroid(poly: Point2D[]): Point2D {
+  const n = poly.length || 1;
+  return { x: poly.reduce((s, p) => s + p.x, 0) / n, y: poly.reduce((s, p) => s + p.y, 0) / n };
+}
 
 /**
  * Renders the venue as a top-down SVG map (plan view). Map orientation: +Y (towards the altar)
@@ -36,6 +46,7 @@ export function renderVenueSvg(venue: VenueModel, options: SvgMapOptions = {}): 
   for (const f of venue.floors ?? []) pts.push(...f.polygon);
   for (const z of venue.zones) pts.push(...z.polygon);
   for (const s of venue.stairs ?? []) pts.push(...s.polygon);
+  for (const a of options.areas ?? []) pts.push(...a.polygon);
   if (pts.length === 0) pts.push({ x: -1, y: -1 }, { x: 1, y: 1 });
   const margin = 1.5;
   const minX = Math.min(...pts.map((p) => p.x)) - margin;
@@ -51,7 +62,7 @@ export function renderVenueSvg(venue: VenueModel, options: SvgMapOptions = {}): 
 
   const out: string[] = [];
   out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r2(width)} ${r2(height)}" width="${r2(width)}" height="${r2(height)}" font-family="sans-serif">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r2(width)} ${r2(height)}" width="${r2(width)}" height="${r2(height)}" font-family="sans-serif" data-min-x="${r2(minX)}" data-min-y="${r2(minY)}" data-scale="${scale}">`,
     `<title>${esc(venue.name)}${level ? ` - ${esc(level.name)}` : ''}</title>`,
     `<rect width="100%" height="100%" fill="#f8fafc"/>`,
   );
@@ -95,8 +106,27 @@ export function renderVenueSvg(venue: VenueModel, options: SvgMapOptions = {}): 
     const on = level ? (e.level ? e.level === level.id : onLevel(e.position.z)) : true;
     out.push(`<g${fade(on)}><circle cx="${sx(e.position)}" cy="${sy(e.position)}" r="${r2(0.45 * scale)}" fill="#16a34a"/><text x="${sx(e.position)}" y="${r2(sy(e.position) + 0.18 * scale)}" font-size="${r2(0.5 * scale)}" fill="#fff" text-anchor="middle">E</text><title>${esc(e.name)}</title></g>`);
   }
+  if (options.scene) {
+    // View cones under the camera markers; cameras that are on air are red, the rest grey.
+    for (const id of Object.keys(venue.cameras)) {
+      const view = cameraPlanView(venue, options.scene, id);
+      if (!view) continue;
+      const onAir = options.scene.cameras[id]?.onAir ?? false;
+      const cone = viewCone(view);
+      out.push(`<polygon points="${path(cone)}" fill="${onAir ? '#dc2626' : '#64748b'}" fill-opacity="0.18" stroke="${onAir ? '#dc2626' : '#64748b'}" stroke-width="1"><title>${esc(id)} view</title></polygon>`);
+    }
+  }
   for (const c of Object.values(venue.cameras)) {
     out.push(`<g><rect x="${r2(sx(c.position) - 0.3 * scale)}" y="${r2(sy(c.position) - 0.3 * scale)}" width="${r2(0.6 * scale)}" height="${r2(0.6 * scale)}" fill="#dc2626"/><text x="${r2(sx(c.position) + 0.5 * scale)}" y="${sy(c.position)}" font-size="${r2(0.6 * scale)}" fill="#dc2626">${esc(c.id)}</text><title>${esc(c.name)}</title></g>`);
+  }
+  for (const a of options.areas ?? []) {
+    const color = esc(a.color ?? '#7c3aed');
+    const c = centroid(a.polygon);
+    out.push(`<g><polygon points="${path(a.polygon)}" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2"><title>${esc(a.name)}${a.purpose ? ` (${esc(a.purpose)})` : ''}</title></polygon><text x="${sx(c)}" y="${sy(c)}" font-size="${r2(0.5 * scale)}" fill="${color}" text-anchor="middle">${esc(a.name)}</text></g>`);
+  }
+  for (const sub of options.scene?.subjects ?? []) {
+    const r = Math.max(0.25 * scale, 4);
+    out.push(`<circle cx="${sx(sub.position)}" cy="${sy(sub.position)}" r="${r2(r)}" fill="#2563eb" stroke="#fff" stroke-width="1"><title>${esc(sub.label)}${sub.zoneName ? ` - ${esc(sub.zoneName)}` : ''}</title></circle>`);
   }
   // Origin marker
   out.push(`<circle cx="${sx({ x: 0, y: 0 })}" cy="${sy({ x: 0, y: 0 })}" r="3" fill="#000"><title>origin (0, 0)</title></circle>`);
