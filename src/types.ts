@@ -127,6 +127,8 @@ export interface VenueModel {
   originDescription: string;
   cameras: Record<string, CameraMount>;
   zones: SpatialZone[];
+  /** Areas drawn on the top-down map for detection and rules (lectern, speakers, candle lighter ...). */
+  detectionAreas?: DetectionArea[] | undefined;
   /** 3D physical structures used for keymasking / occlusion matte in AR graphics */
   occluders?: SpatialOccluder[] | undefined;
   /** Physical floor slabs and raised platforms (e.g. Altar dais, organ gallery) */
@@ -151,6 +153,16 @@ export interface VenueModel {
   activeLayout?: string | undefined;
   /** Where the geometry came from and whether it was measured */
   source?: { method?: string | undefined; pixelsPerMeter?: number | undefined; verified?: boolean | undefined } | undefined;
+}
+
+/** A named floor-plan area (plan view, venue metres) that rules or detectors can refer to by id. */
+export interface DetectionArea {
+  id: string;
+  name: string;
+  polygon: Point2D[];
+  /** Free text: what the area is for, e.g. "lectern speaker", "candle lighter". */
+  purpose?: string | undefined;
+  color?: string | undefined;
 }
 
 export interface VenueLevel {

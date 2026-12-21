@@ -12,6 +12,8 @@ import { solvePtzForTarget } from './camera/solver.js';
 import { getCameraWorldPose, projectBoundingBoxToFloor, triangulateCameras } from './camera/projection.js';
 import { findZoneAtPoint } from './venue/model.js';
 import { fileURLToPath } from 'node:url';
+import { privacyFocusTarget, validateDetectionAreas } from './venue/topdown.js';
+import type { DetectionArea, VenueModel } from './types.js';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_DIR = path.join(PACKAGE_ROOT, 'web');
@@ -112,6 +114,10 @@ export function createServer(
     if (!checkEditKey(req.headers.authorization, reply)) return reply;
     try {
       const venue = validateVenueModel(req.body);
+      // A pushed model from the mapper has no detection areas of its own: keep the ones in use.
+      if (venue.detectionAreas === undefined && sceneManager.venue.detectionAreas) {
+        venue.detectionAreas = sceneManager.venue.detectionAreas;
+      }
       sceneManager.setVenue(venue);
       return { ok: true, name: venue.name, zones: venue.zones.length, persisted: false };
     } catch (err) {
@@ -172,6 +178,63 @@ export function createServer(
     }
     reply.header('Content-Type', 'image/svg+xml; charset=utf-8');
     return renderVenueSvg(sceneManager.venue, { level: req.query.level, layout: req.query.layout, scale, zones: req.query.zones !== '0' });
+  });
+
+  // Top-down plan with the live scene: camera view cones, tracked people, detection areas.
+  // ?live=0 leaves out the scene overlay (plain plan). Same query options as map.svg.
+  app.get<{ Querystring: { level?: string; layout?: string; scale?: string; live?: string } }>('/api/v1/venue/topdown.svg', async (req, reply) => {
+    const scale = req.query.scale ? Number(req.query.scale) : undefined;
+    if (scale !== undefined && (!Number.isFinite(scale) || scale < 2 || scale > 200)) {
+      return reply.code(400).send({ error: 'scale must be between 2 and 200' });
+    }
+    if (req.query.level && !(sceneManager.venue.levels ?? []).some((l) => l.id === req.query.level)) {
+      return reply.code(404).send({ error: 'Unknown level' });
+    }
+    const live = req.query.live !== '0';
+    reply.header('Content-Type', 'image/svg+xml; charset=utf-8');
+    return renderVenueSvg(sceneManager.venue, {
+      level: req.query.level,
+      layout: req.query.layout,
+      scale,
+      scene: live ? sceneManager.getSnapshot() : undefined,
+      areas: sceneManager.venue.detectionAreas ?? [],
+    });
+  });
+
+  // Detection areas (plan view, venue metres)
+  app.get('/api/v1/venue/detection-areas', async () => {
+    return { areas: sceneManager.venue.detectionAreas ?? [] };
+  });
+
+  // Replace the detection areas (edit key). Persisted to PISPACE_VENUE_FILE when that is set.
+  app.put<{ Body: { areas?: unknown } }>('/api/v1/venue/detection-areas', { bodyLimit: 1024 * 1024 }, async (req, reply) => {
+    if (!checkEditKey(req.headers.authorization, reply)) return reply;
+    let areas: DetectionArea[];
+    try {
+      areas = validateDetectionAreas(req.body?.areas);
+    } catch (err) {
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+    const next: VenueModel = { ...sceneManager.venue, detectionAreas: areas };
+    sceneManager.setVenue(next);
+    let persisted = false;
+    if (config.venueFile) {
+      const tmp = `${config.venueFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
+      fs.renameSync(tmp, config.venueFile);
+      persisted = true;
+    }
+    return { ok: true, count: areas.length, persisted };
+  });
+
+  // Focus distance for a privacy blur on one camera, from its pose (live FreeD when present)
+  // and the zone geometry. Default zone: the congregation (nave).
+  app.get<{ Querystring: { cameraId?: string; zoneId?: string } }>('/api/v1/privacy/focus', async (req, reply) => {
+    const cameraId = req.query.cameraId;
+    if (!cameraId) return reply.code(400).send({ error: 'cameraId is required' });
+    const target = privacyFocusTarget(sceneManager.venue, sceneManager.getSnapshot(), cameraId, req.query.zoneId ?? 'nave');
+    if (!target) return reply.code(404).send({ error: 'Unknown camera or zone' });
+    return target;
   });
 
   // Current live scene

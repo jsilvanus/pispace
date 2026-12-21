@@ -96,6 +96,9 @@ Configured for the church's two **AVer PTZ330** cameras:
 - `GET /api/v1/venue/furniture?layout=<id>`: Fixed furniture plus the movable objects of a layout (default: active).
 - `POST /api/v1/venue/layout` `{ "layoutId": "christmas" }`: Switch the active layout (edit key).
 - `PATCH /api/v1/venue/placements/:id` `{ "center": { "x": 1.5 }, "rotationDeg": 90 }`: Move one movable object of the active layout, e.g. the lectern during a service (edit key).
+- `GET /api/v1/venue/topdown.svg?level=&layout=&scale=&live=0`: The plan with the live scene: camera view cones (red = on air), tracked people as blue dots, and the detection areas. `live=0` leaves out the scene.
+- `GET /api/v1/venue/detection-areas` / `PUT /api/v1/venue/detection-areas` `{ "areas": [{ "id", "name", "polygon": [{x,y}...], "purpose"?, "color"? }] }`: Areas on the plan (lectern, speakers, candle lighter ...) that rules can refer to by id. PUT needs the edit key and writes `PISPACE_VENUE_FILE` when that is set.
+- `GET /api/v1/privacy/focus?cameraId=cam1&zoneId=nave`: Distance from the camera to the congregation for a privacy blur: the aim point of the live optical axis when it is in the zone, else the zone centre. Also the nearest and farthest zone vertex. Mapping a distance to a lens focus value is calibration in picam.
 - `GET /api/v1/scene`: Current live spatial scene (all cameras, 3D tracked subjects, active zones).
 - `GET /api/v1/zones`: List all defined 3D venue zones with target centers.
 - `GET /api/v1/zones/:zoneId`: Detailed polygon and parameters for a specific zone.
