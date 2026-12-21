@@ -78,7 +78,8 @@ export function renderVenueSvg(venue: VenueModel, options: SvgMapOptions = {}): 
   }
   if (showZones) {
     for (const z of venue.zones) {
-      out.push(`<polygon points="${path(z.polygon)}" fill="none" stroke="${esc(z.color ?? '#f97316')}" stroke-width="1.5" stroke-dasharray="4 3"${fade(onLevel(z.floorHeight))}><title>${esc(z.name)}</title></polygon>`);
+      const zc = centroid(z.polygon);
+      out.push(`<g${fade(onLevel(z.floorHeight))}><polygon points="${path(z.polygon)}" fill="none" stroke="${esc(z.color ?? '#f97316')}" stroke-width="1.5" stroke-dasharray="4 3"><title>${esc(z.name)}</title></polygon><text x="${sx(zc)}" y="${sy(zc)}" font-size="${r2(0.45 * scale)}" fill="${esc(z.color ?? '#f97316')}" text-anchor="middle" paint-order="stroke" stroke="#f8fafc" stroke-width="3">${esc(z.name)}</text></g>`);
     }
   }
   for (const f of resolveFurniture(venue, options.layout)) {
@@ -113,7 +114,12 @@ export function renderVenueSvg(venue: VenueModel, options: SvgMapOptions = {}): 
       if (!view) continue;
       const onAir = options.scene.cameras[id]?.onAir ?? false;
       const cone = viewCone(view);
-      out.push(`<polygon points="${path(cone)}" fill="${onAir ? '#dc2626' : '#64748b'}" fill-opacity="0.18" stroke="${onAir ? '#dc2626' : '#64748b'}" stroke-width="1"><title>${esc(id)} view</title></polygon>`);
+      // No live pan (no FreeD telemetry yet): the cone shows the install direction only, dashed.
+      const live = options.scene.cameras[id]?.frustum != null;
+      const colour = onAir ? '#dc2626' : '#64748b';
+      const dash = live ? '' : ' stroke-dasharray="5 4"';
+      const note = live ? 'live view' : 'install direction, no live pan';
+      out.push(`<polygon points="${path(cone)}" fill="${colour}" fill-opacity="${live ? '0.18' : '0.08'}" stroke="${colour}" stroke-width="1"${dash}><title>${esc(id)} view (${note})</title></polygon>`);
     }
   }
   for (const c of Object.values(venue.cameras)) {
