@@ -32,6 +32,15 @@ function resolveThreeBuild(): string | null {
   return null;
 }
 
+
+/** Writes that take no key (FreeD, perception, project, solve, triangulate) are answered from this machine only. */
+function requireLoopback(req: { socket: { remoteAddress?: string | undefined } }, reply: FastifyReply): boolean {
+  const addr = req.socket.remoteAddress ?? '';
+  if (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') return true;
+  reply.code(403).send({ error: 'Local callers only' });
+  return false;
+}
+
 /** Venue changes need PISPACE_EDIT_KEY as a Bearer token. Sends 403/401 and returns false otherwise. */
 function makeEditKeyCheck(editKey: string | undefined) {
   return (authorization: string | undefined, reply: FastifyReply): boolean => {
@@ -307,6 +316,7 @@ export function createServer(
       focus?: number | undefined;
     };
   }>('/api/v1/freed', async (req, reply) => {
+    if (!requireLoopback(req, reply)) return reply;
     const { camId, pan, tilt, roll, zoom, focus } = req.body ?? {};
     if (camId == null || pan == null || tilt == null || zoom == null) {
       return reply.code(400).send({ error: 'Missing required FreeD fields' });
@@ -335,6 +345,7 @@ export function createServer(
       }>;
     };
   }>('/api/v1/perception', async (req, reply) => {
+    if (!requireLoopback(req, reply)) return reply;
     const { cameraId, objects } = req.body ?? {};
     if (!cameraId || !Array.isArray(objects)) {
       return reply.code(400).send({ error: 'Missing cameraId or objects array' });
@@ -351,6 +362,7 @@ export function createServer(
       stageHeightMeters?: number | undefined;
     };
   }>('/api/v1/project', async (req, reply) => {
+    if (!requireLoopback(req, reply)) return reply;
     const { cameraId, bbox, stageHeightMeters = 0.4 } = req.body ?? {};
     const cam = sceneManager.getSnapshot().cameras[cameraId];
     if (!cam) {
@@ -384,6 +396,7 @@ export function createServer(
       shotType?: ShotType | undefined;
     };
   }>('/api/v1/solve-ptz', async (req, reply) => {
+    if (!requireLoopback(req, reply)) return reply;
     const { cameraId, target, shotType = 'medium' } = req.body ?? {};
     const cam = sceneManager.venue.cameras[cameraId];
     if (!cam) {
@@ -435,6 +448,7 @@ export function createServer(
       };
     };
   }>('/api/v1/triangulate', async (req, reply) => {
+    if (!requireLoopback(req, reply)) return reply;
     const { cam1: cam1Input, cam2: cam2Input } = req.body ?? {};
     if (!cam1Input?.cameraId || !cam2Input?.cameraId) {
       return reply.code(400).send({ error: 'Missing cam1.cameraId or cam2.cameraId' });
