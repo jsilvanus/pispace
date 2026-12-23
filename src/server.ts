@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { AppConfig } from './config.js';
+import { decide, PUBLIC_ROUTES, readAccessConfig } from './access.js';
 import type { SpatialSceneManager } from './scene/spatial-scene.js';
 import type { BoundingBox2D, Point3D, ShotType } from './types.js';
 import { getZoneById, getZoneTargetPoint, validateVenueModel } from './venue/model.js';
@@ -66,7 +67,25 @@ export function createServer(
   const app = fastify({
     logger: false,
   });
-  const checkEditKey = makeEditKeyCheck(config.editKey);
+  // Access levels (docs/access-levels in piecosystem). `off` serves everything as before.
+  const access = config.access ?? readAccessConfig({}, 'PISPACE');
+  if (access.mode !== 'off') {
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.method === 'OPTIONS') return; // CORS preflight carries no token
+      const pattern = req.routeOptions?.url ?? req.url.split('?')[0] ?? '';
+      if (PUBLIC_ROUTES.has(`${req.method} ${pattern}`)) return;
+      const decision = decide(req.method, pattern, req.headers.authorization, access.keys);
+      if (decision.allowed) return;
+      if (access.mode === 'log') {
+        req.log.warn({ event: 'access_would_refuse', route: `${req.method} ${pattern}`, required: decision.required, presented: decision.presented ?? null });
+        return;
+      }
+      return reply.code(decision.status).send({ error: decision.status === 401 ? 'Unauthorized' : 'Forbidden' });
+    });
+  }
+
+  // Venue edit key (PISPACE_EDIT_KEY) on the venue routes. In `on` mode the admin key decides instead.
+  const checkEditKey = access.mode === 'on' ? () => true : makeEditKeyCheck(config.editKey);
 
   // CORS for pages on other origins that embed the live view (PISPACE_CORS_ORIGINS, comma separated;
   // '*' allows any). Unset = same origin only.
