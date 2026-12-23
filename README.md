@@ -209,3 +209,11 @@ curl http://127.0.0.1:3203/health
 ```
 
 The site's venue file and scan come from the private site repository (`PISPACE_VENUE_FILE`, `PISPACE_MODELS_DIR`); never copy them into this repo. Deploy from `main` only.
+
+## Access levels
+
+Shared contract: piecosystem `docs/access-levels.md`. Five levels: view, content-creation, operate, setup, admin.
+
+- `PISPACE_KEY_<LEVEL>` holds one key per level. `PISPACE_ACCESS_ENFORCE`: `off` (default, unchanged), `log`, `on`.
+- Venue layout edits are setup, detection areas and solver calls are operate, and replacing the whole venue (`PUT /api/v1/venue`) is admin.
+- In `on` mode the venue edit key (`PISPACE_EDIT_KEY`) steps aside for the admin key. Health, the live page and static assets stay open. CORS preflights are not refused.

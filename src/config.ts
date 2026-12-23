@@ -1,6 +1,10 @@
 import path from 'node:path';
 
+import { readAccessConfig, type AccessConfig } from './access.js';
+
 export interface AppConfig {
+  /** Access levels: enforcement mode and one key per level (docs/access-levels). */
+  access?: AccessConfig | undefined;
   port: number;
   host: string;
   gatewayUrl: string;
@@ -29,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     : undefined;
 
   return {
+    access: readAccessConfig(env, 'PISPACE'),
     port,
     host,
     gatewayUrl,
